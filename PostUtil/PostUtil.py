@@ -33,67 +33,71 @@ class PostUtil:
                 }
             ]
         }
+    def updateData(self,data ):
+        # 确保将JSON字符串解析为字典
+        if isinstance(data, str):
+            self.data = json.loads(data)  # 关键：解析字符串为字典
+        else:
+            self.data = data  # 如果已经是字典，直接赋值
 
-    def post_once(self,content =None):
+    def post_once(self, content=None):
+        # 处理content为None的情况，避免后续赋值出错
+        if content is None:
+            content = ""
         self.data["messages"][0]["content"] = content
+
         try:
             # 发送 POST 请求
-            response = requests.post(self.url, headers=self.headers, json=self.data )
-            # 检查响应状态码
+            response = requests.post(self.url, headers=self.headers, json=self.data)
+
             if response.status_code == 200:
                 logging.info(f"请求成功，向AI提问:{content};")
-                # 如果响应是 JSON 格式，解析并打印
-                #print(response.text())
-                #拼接json
-                content_text = ""
+                content_text = ""  # 初始化为空字符串，确保类型安全
+
                 for line in response.iter_lines():
-                    if line :
+                    if line:
                         try:
-                            # 去掉行首的 "data: "
-                            line = line.decode('utf-8').lstrip('data: ')
-                            if line.strip() =='[DONE]':
+                            # 解码并处理行数据
+                            line_str = line.decode('utf-8').lstrip('data: ')
+                            if line_str.strip() == '[DONE]':
                                 logging.debug("检测到[DONE]字样，本次问答结束")
-                                break#如果检查到DONE说明请求结束、则跳出循环
-                            # 解析 JSON 数据
-                            json_data = json.loads(line)
-                            # 提取 choices 列表
+                                break
+
+                            json_data = json.loads(line_str)
                             choices = json_data.get('choices', [])
                             for choice in choices:
-                                # 提取 delta 字典
                                 delta = choice.get('delta', {})
-                                # 提取 content 字段
-                                content = delta.get('content', '')
-                                content_text += content
+                                # 确保content始终是字符串（即使为None也转为空字符串）
+                                content_part = delta.get('content', '') or ""
+                                content_text += content_part  # 这里不会再出现None
+
                         except json.JSONDecodeError:
-                            logging.warning(f"JSON 解析出错，跳过该行: {line}")
-                logging.debug("拼接后的 content 内容：")
+                            logging.warning(f"JSON 解析出错，跳过该行: {line_str}")
+                        except Exception as e:
+                            logging.warning(f"处理行数据出错: {str(e)}，跳过该行")
+
+                logging.debug("拼接后的原始内容：")
                 logging.debug(content_text)
 
-                # 查找 <think> 标签的结束位置
-                start_index = content_text.find("think>")
+                # 优化：合并提取逻辑，修复索引计算错误
+                # 注意：查找的字符串和偏移量要匹配（"think>"长度为6）
+                start_mark = "think>"
+                start_index = content_text.find(start_mark)
                 if start_index != -1:
-                    start_index += len("<think>")
-                if start_index != -1 :
-                    # 提取中间的内容
-                    result = content_text[start_index:]
-                    # 去除 </think> 后面可能存在的换行符
-                    result = result.rstrip("\n")
-                content_text=result
-                start_index = content_text.find("think>")
-                if start_index != -1:
-                    start_index += len("<think>")
-                if start_index != -1:
-                    # 提取中间的内容
-                    result = content_text[start_index:]
-                    # 去除 </think> 后面可能存在的换行符
-                    result = result.rstrip("\n")
-                content_text = result
-                return content_text
+                    # 正确计算偏移量：使用查找的字符串长度
+                    start_index += len(start_mark)
+                    result = content_text[start_index:].rstrip("\n")
+                else:
+                    # 未找到标记时，返回全部内容（避免result未定义）
+                    result = content_text
+
+                return result
+
             else:
-                #print(f"请求失败，状态码：{response.status_code}")
-                logging.error(f"请求发生错误：{response.status_code}")
-                #print(response.text)
+                logging.error(f"请求失败，状态码：{response.status_code}")
                 logging.error(response.text)
+                return None  # 明确返回None表示失败
 
         except requests.RequestException as e:
             logging.error(f"请求发生错误：{e}")
+            return None
